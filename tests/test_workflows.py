@@ -54,10 +54,22 @@ def check(name, text):
             errs.append(f"{jid}: unpinned uses {job['uses']}")
         if job.get("secrets") == "inherit":
             errs.append(f"{jid}: secrets: inherit")
+        for bad in ("container", "services"):
+            if bad in job:
+                errs.append(f"{jid}: {bad} is not allowed")
         body = yaml.safe_dump(job)
+        for m in re.finditer(r"\bsecrets\b(?!\s*:)(\.[\w-]+)?", body):
+            ref = (m.group(1) or "")[1:]
+            if not ref:
+                errs.append(f"{jid}: secrets used other than secrets.<name>")
+            elif not any(ref.startswith(s) for s in SECRET_JOBS):
+                errs.append(f"{jid}: unknown secret {ref}")
         for secret, allowed in SECRET_JOBS.items():
             if secret in body and jid not in allowed[name]:
                 errs.append(f"{jid}: {secret} outside {sorted(allowed[name])}")
+    for key in ("env", "defaults"):
+        if key in doc:
+            errs.append(f"workflow-level {key} is not allowed")
     if "inherit" in text:
         errs.append("secrets: inherit")
     call = triggers(doc)["workflow_call"]
@@ -79,6 +91,20 @@ def check(name, text):
     return errs
 
 
+def engine_pins(text):
+    return set(re.findall(r"epam/ai-dial-sec-sca/[\w./-]+@([0-9a-f]{40})", text))
+
+
+def check_caller(text):
+    errs = []
+    doc = yaml.safe_load(text)
+    if doc.get("permissions") != READ_SET:
+        errs.append("caller top-level permissions must be the read set")
+    if re.search(r"secrets:\s*inherit", text):
+        errs.append("caller: secrets: inherit")
+    return errs
+
+
 def load(name):
     return (WF / name).read_text(encoding="utf-8")
 
@@ -91,11 +117,20 @@ def test_lab_workflows_pass(name):
 def test_artifact_names_and_summary():
     main, line = yaml.safe_load(load(MAIN)), yaml.safe_load(load(LINE))
     assert main["jobs"]["summary"]["if"] == "always()"
-    assert main["jobs"]["line"]["if"] == "needs.plan.outputs.matrix != '[]'"
+    assert main["jobs"]["line"]["if"] == "fromJSON(needs.plan.outputs.matrix || '[]')[0] != null"
+    assert "needs.line.result == 'cancelled'" in main["jobs"]["summary"]["steps"][-1]["if"]
     assert main["jobs"]["line"]["uses"] == "./.github/workflows/sca_backport_line.yml"
     text = load(MAIN) + load(LINE)
     assert all(n in text for n in ("backport-evaluate", "backport-release-", "publish-release-"))
     assert "retention-days: 14" in text
+
+
+def test_engine_pins_are_one_sha():
+    assert len(engine_pins(load(MAIN)) | engine_pins(load(LINE))) == 1
+
+
+def test_caller_template_passes():
+    assert check_caller((ROOT / "templates" / "sca-backport-caller.yml").read_text(encoding="utf-8")) == []
 
 
 # negative fixtures: (workflow, text edit, expected message part)
@@ -113,7 +148,13 @@ NEGATIVE = [
     (LINE, lambda t: re.sub(r"\nconcurrency:\n(  .*\n)+", "\n", t), "concurrency group"),
     (MAIN, lambda t: t.replace("      trivy-sha256: {type: string, default: \"\"}\n", "", 1), "inputs differ"),
     (MAIN, lambda t: t.replace("      GPR_PASSWORD: {required: false}\n", "", 1), "secrets differ"),
-    (MAIN, lambda t: t.replace("@7061b566f1946ae7a64d8cacb46b09f938f0bc63", "@main", 1), "unpinned"),
+    (MAIN, lambda t: re.sub(r"(ai-dial-sec-sca/actions/sca_backport)@[0-9a-f]{40}", r"\1@main", t, count=1), "unpinned"),
+    (MAIN, lambda t: t.replace("    steps:\n      - id: evaluate", "    steps:\n      - run: echo ${{ toJSON(secrets) }}\n      - id: evaluate", 1), "other than secrets.<name>"),
+    (MAIN, lambda t: t.replace("    steps:\n      - id: evaluate", "    steps:\n      - run: echo ${{ secrets['GPR_PASSWORD'] }}\n      - id: evaluate", 1), "other than secrets.<name>"),
+    (MAIN, lambda t: t.replace("jobs:\n", "env:\n  X: ${{ secrets.GPR_PASSWORD }}\n\njobs:\n", 1), "workflow-level env"),
+    (MAIN, lambda t: t.replace("jobs:\n", "defaults:\n  run:\n    shell: bash\n\njobs:\n", 1), "workflow-level defaults"),
+    (MAIN, lambda t: t.replace("  plan:\n    runs-on: ubuntu-24.04\n", "  plan:\n    runs-on: ubuntu-24.04\n    container: alpine\n", 1), "container"),
+    (MAIN, lambda t: t.replace("  plan:\n    runs-on: ubuntu-24.04\n", "  plan:\n    runs-on: ubuntu-24.04\n    services:\n      x: {image: y}\n", 1), "services"),
     (MAIN, lambda t: t.replace("    permissions:\n      contents: read\n      actions: read\n      checks: read\n      statuses: read\n      pull-requests: read\n      packages: read\n", "", 1), "permissions"),
 ]
 
@@ -126,3 +167,24 @@ def test_negative_fixture_fails(i):
     assert mutated != original, "fixture did not change the workflow"
     errs = check(name, mutated)
     assert any(expected in e for e in errs), errs
+
+
+def test_negative_engine_pin_mismatch():
+    mutated = re.sub(r"(sca_backport)@[0-9a-f]{40}", r"\1@" + "a" * 40, load(MAIN), count=1)
+    assert len(engine_pins(mutated) | engine_pins(load(LINE))) > 1
+
+
+CALLER_NEGATIVE = [
+    (lambda t: t.replace("  packages: read\n", "  packages: write\n", 1), "permissions"),
+    (lambda t: t.replace("  packages: read\n", "", 1), "permissions"),
+    (lambda t: re.sub(r"    secrets:\n(      .*\n)+", "    secrets: inherit\n", t), "inherit"),
+]
+
+
+@pytest.mark.parametrize("i", range(len(CALLER_NEGATIVE)))
+def test_caller_negative_fixture_fails(i):
+    edit, expected = CALLER_NEGATIVE[i]
+    original = (ROOT / "templates" / "sca-backport-caller.yml").read_text(encoding="utf-8")
+    mutated = edit(original)
+    assert mutated != original
+    assert any(expected in e for e in check_caller(mutated))

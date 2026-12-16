@@ -61,7 +61,7 @@ jobs:
 
   line:
     needs: plan
-    if: needs.plan.outputs.matrix != '[]'
+    if: fromJSON(needs.plan.outputs.matrix || '[]')[0] != null
     strategy:
       fail-fast: false
       matrix:
@@ -123,7 +123,7 @@ jobs:
           paths: ${{ runner.temp }}/sca-backport-in
           output-dir: ${{ runner.temp }}/sca-backport-summary
       - name: Red when a line job died before writing its artifact
-        if: always() && needs.line.result == 'failure'
+        if: always() && (needs.line.result == 'failure' || needs.line.result == 'cancelled')
         run: |
           echo "A line job failed before it wrote its result." >> "$GITHUB_STEP_SUMMARY"
           exit 1
