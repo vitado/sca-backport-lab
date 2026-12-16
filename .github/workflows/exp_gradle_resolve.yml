@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   resolve:
@@ -89,8 +90,8 @@ jobs:
         if: ${{ steps.stack.outputs.java == 'true' }}
         working-directory: tree
         env:
-          GPR_USERNAME: ""
-          GPR_PASSWORD: ""
+          GPR_USERNAME: ${{ github.actor }}
+          GPR_PASSWORD: ${{ github.token }}
           GRAPH_DIR: ${{ runner.temp }}/sca-graph
           PYTHONPATH: ${{ github.workspace }}/engine/src
           GITHUB_ACTION_PATH: ${{ github.workspace }}/engine/actions/generate_gradle_lockfiles
