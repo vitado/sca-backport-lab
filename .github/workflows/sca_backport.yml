@@ -37,7 +37,7 @@ jobs:
       matrix: ${{ steps.evaluate.outputs.matrix }}
     steps:
       - id: evaluate
-        uses: epam/ai-dial-sec-sca/actions/sca_backport@7061b566f1946ae7a64d8cacb46b09f938f0bc63
+        uses: epam/ai-dial-sec-sca/actions/sca_backport@35ca8044e554b293d00e258854c2fca43754e4fb
         with:
           command: evaluate
           lines: ${{ inputs.lines }}
@@ -117,7 +117,7 @@ jobs:
         with:
           pattern: publish-*
           path: ${{ runner.temp }}/sca-backport-in
-      - uses: epam/ai-dial-sec-sca/actions/sca_backport@7061b566f1946ae7a64d8cacb46b09f938f0bc63
+      - uses: epam/ai-dial-sec-sca/actions/sca_backport@35ca8044e554b293d00e258854c2fca43754e4fb
         with:
           command: summary
           paths: ${{ runner.temp }}/sca-backport-in
