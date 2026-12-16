@@ -1,0 +1,134 @@
+name: Experiment, Gradle resolve and scan
+
+# Experiment (not product code): resolve the Gradle dependencies of a tree with the engine's lockfile generator (the one of the daily
+# scan), then scan the dependency files with the backport's own-scan profile, with and without the generated lockfiles.
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'JSON list of {"id","repo","ref"}'
+        required: true
+        default: '[{"id":"core-0.51","repo":"epam/ai-dial-core","ref":"release-0.51"}]'
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: ${{ matrix.target.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJSON(inputs.targets) }}
+    steps:
+      - name: Checkout the engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: epam/ai-dial-sec-sca
+          ref: 18c11e62e60b5138050ac407b121dfcc84bae6aa
+          path: engine
+          persist-credentials: false
+      - name: Checkout the lab
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: lab
+          persist-credentials: false
+      - name: Checkout the target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.target.repo }}
+          ref: ${{ matrix.target.ref }}
+          path: tree
+          persist-credentials: false
+          lfs: true
+      - name: Install Trivy
+        uses: epam/ai-dial-sec-sca/actions/sca_tools@18c11e62e60b5138050ac407b121dfcc84bae6aa
+        with:
+          tools: trivy
+      - name: Download the Trivy databases
+        uses: epam/ai-dial-sec-sca/actions/sca_db@18c11e62e60b5138050ac407b121dfcc84bae6aa
+      - name: Detect Gradle build
+        id: stack
+        working-directory: tree
+        run: |
+          if [ -f gradlew ] && { [ -f build.gradle ] || [ -f build.gradle.kts ]; }; then
+            echo "java=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "java=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install JDKs
+        if: ${{ steps.stack.outputs.java == 'true' }}
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            17
+            21
+            25
+      - name: Set up Gradle
+        if: ${{ steps.stack.outputs.java == 'true' }}
+        uses: gradle/actions/setup-gradle@f29f5a9d7b09a7c6b29859002d29d24e1674c884 # v5.0.1
+        with:
+          build-scan-publish: false
+          add-job-summary: on-failure
+      - name: Scan without lockfiles
+        env:
+          PYTHONPATH: ${{ github.workspace }}/engine/src
+        run: |
+          mkdir -p "$RUNNER_TEMP/exp"
+          lock_before=$(find tree -name '*.lockfile' -type f | wc -l)
+          echo "lockfiles committed in the tree: $lock_before"
+          python -P lab/.github/exp/gradle_resolve.py scan tree "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/exp/without.json"
+      # The run script of the engine action generate_gradle_lockfiles itself (extracted from its action.yml), with the inputs the daily
+      # scan passes (working directory, graph-dir outside the tree) except the GPR credentials; run here so that the log and the time are kept
+      - name: Generate Gradle lockfiles
+        if: ${{ steps.stack.outputs.java == 'true' }}
+        working-directory: tree
+        env:
+          GPR_USERNAME: ""
+          GPR_PASSWORD: ""
+          GRAPH_DIR: ${{ runner.temp }}/sca-graph
+          PYTHONPATH: ${{ github.workspace }}/engine/src
+          GITHUB_ACTION_PATH: ${{ github.workspace }}/engine/actions/generate_gradle_lockfiles
+        run: |
+          yq -r '.runs.steps[0].run' "$GITHUB_ACTION_PATH/action.yml" > "$RUNNER_TEMP/exp/generate.sh"
+          start=$(date +%s)
+          rc=0
+          bash -eo pipefail "$RUNNER_TEMP/exp/generate.sh" > "$RUNNER_TEMP/exp/generator.log" 2>&1 || rc=$?
+          secs=$(( $(date +%s) - start ))
+          locks=$(find . -name gradle.lockfile -type f | wc -l)
+          jq -n --argjson rc "$rc" --argjson s "$secs" --argjson l "$locks" '{ok: ($rc==0), exit: $rc, seconds: $s, lockfiles: $l, ran: true}' > "$RUNNER_TEMP/exp/generator.json"
+          tail -n 15 "$RUNNER_TEMP/exp/generator.log"
+          [ "$rc" -eq 0 ] || echo "::warning::lockfile generation failed (exit $rc), recorded in result.json"
+      - name: Scan with lockfiles
+        env:
+          PYTHONPATH: ${{ github.workspace }}/engine/src
+        run: |
+          [ -f "$RUNNER_TEMP/exp/generator.json" ] || { echo '{"ok":false,"exit":null,"seconds":0,"lockfiles":0,"ran":false}' > "$RUNNER_TEMP/exp/generator.json"; : > "$RUNNER_TEMP/exp/generator.log"; }
+          python -P lab/.github/exp/gradle_resolve.py scan tree "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/exp/with.json"
+      - name: Assemble the result
+        if: always()
+        env:
+          PYTHONPATH: ${{ github.workspace }}/engine/src
+          EXP: ${{ runner.temp }}/exp
+          ID: ${{ matrix.target.id }}
+          REPO: ${{ matrix.target.repo }}
+          REF: ${{ matrix.target.ref }}
+        run: |
+          export SHA=$(git -C tree rev-parse HEAD)
+          mkdir -p out
+          python -P lab/.github/exp/gradle_resolve.py assemble out/result.json
+          (cd tree && find . -name '*.lockfile' -type f -print0 | tar czf ../out/lockfiles.tgz --null -T -)
+          jq -c '{id, sha, gen: .generator | {ok, seconds, lockfiles, private_packages}, with: .trivy_with_locks.count, without: .trivy_without_locks.count}' out/result.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exp-${{ matrix.target.id }}
+          path: out
+          retention-days: 14
+          if-no-files-found: warn
