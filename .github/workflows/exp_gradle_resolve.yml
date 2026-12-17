@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: epam/ai-dial-sec-sca
-          ref: 2aaae8909df19f8ebb93bb0aa577e1dec712cbe1
+          ref: cfdda664aae05034dc227202f04fc11fa14063fc
           path: engine
           persist-credentials: false
       - name: Checkout the lab
@@ -46,11 +46,11 @@ jobs:
           persist-credentials: false
           lfs: true
       - name: Install Trivy
-        uses: epam/ai-dial-sec-sca/actions/sca_tools@2aaae8909df19f8ebb93bb0aa577e1dec712cbe1
+        uses: epam/ai-dial-sec-sca/actions/sca_tools@cfdda664aae05034dc227202f04fc11fa14063fc
         with:
           tools: trivy
       - name: Download the Trivy databases
-        uses: epam/ai-dial-sec-sca/actions/sca_db@2aaae8909df19f8ebb93bb0aa577e1dec712cbe1
+        uses: epam/ai-dial-sec-sca/actions/sca_db@cfdda664aae05034dc227202f04fc11fa14063fc
       - name: Detect Gradle build
         id: stack
         working-directory: tree
