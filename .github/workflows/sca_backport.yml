@@ -10,7 +10,6 @@ on:
       scan-workflow: {type: string, default: sca-scan.yml}
       scan-artifact: {type: string, default: sca-report}
       scan-max-age-hours: {type: string, default: "48"}
-      ci-stale-hours: {type: string, default: "24"}
       min-release-age-days: {type: string, default: "3"}
       trivy-version: {type: string, default: ""}
       trivy-sha256: {type: string, default: ""}
@@ -37,7 +36,7 @@ jobs:
       matrix: ${{ steps.evaluate.outputs.matrix }}
     steps:
       - id: evaluate
-        uses: epam/ai-dial-sec-sca/actions/sca_backport@18c11e62e60b5138050ac407b121dfcc84bae6aa
+        uses: epam/ai-dial-sec-sca/actions/sca_backport@2aaae8909df19f8ebb93bb0aa577e1dec712cbe1
         with:
           command: evaluate
           lines: ${{ inputs.lines }}
@@ -46,7 +45,6 @@ jobs:
           scan-workflow: ${{ inputs.scan-workflow }}
           scan-artifact: ${{ inputs.scan-artifact }}
           scan-max-age-hours: ${{ inputs.scan-max-age-hours }}
-          ci-stale-hours: ${{ inputs.ci-stale-hours }}
           app-slug: ${{ inputs.app-slug }}
           output-dir: ${{ runner.temp }}/sca-backport-out
           base-registry-user: ${{ secrets.BASE_REGISTRY_USER }}
@@ -84,7 +82,6 @@ jobs:
       scan-workflow: ${{ inputs.scan-workflow }}
       scan-artifact: ${{ inputs.scan-artifact }}
       scan-max-age-hours: ${{ inputs.scan-max-age-hours }}
-      ci-stale-hours: ${{ inputs.ci-stale-hours }}
       min-release-age-days: ${{ inputs.min-release-age-days }}
       trivy-version: ${{ inputs.trivy-version }}
       trivy-sha256: ${{ inputs.trivy-sha256 }}
@@ -117,7 +114,7 @@ jobs:
         with:
           pattern: publish-*
           path: ${{ runner.temp }}/sca-backport-in
-      - uses: epam/ai-dial-sec-sca/actions/sca_backport@18c11e62e60b5138050ac407b121dfcc84bae6aa
+      - uses: epam/ai-dial-sec-sca/actions/sca_backport@2aaae8909df19f8ebb93bb0aa577e1dec712cbe1
         with:
           command: summary
           paths: ${{ runner.temp }}/sca-backport-in

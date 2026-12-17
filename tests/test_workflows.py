@@ -12,7 +12,7 @@ MAIN, LINE = "sca_backport.yml", "sca_backport_line.yml"
 READ_SET = {k: "read" for k in ("contents", "actions", "checks", "statuses", "pull-requests", "packages")}
 RK1_INPUTS = {
     "lines", "force", "dry-run", "dev-branch", "scan-workflow", "scan-artifact", "scan-max-age-hours",
-    "ci-stale-hours", "min-release-age-days", "trivy-version", "trivy-sha256", "app-client-id", "app-slug",
+    "min-release-age-days", "trivy-version", "trivy-sha256", "app-client-id", "app-slug",
 }
 RK1_SECRETS = {"app-private-key", "GPR_USERNAME", "GPR_PASSWORD", "BASE_REGISTRY_USER", "BASE_REGISTRY_PASSWORD"}
 # jobs allowed to mention a secret, per workflow
