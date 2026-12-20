@@ -1,26 +1,77 @@
+# Security backport: per supported release line, up to two draft PRs (image lane and
+# dependency lane) from the development branch, each listing the CVE ids it closes.
+# Writes only sca-backport/** branches and PRs, with a GitHub App token minted inside the engine.
+# Caller permissions are read-only: contents, actions, checks, statuses, pull-requests, packages.
+# See the "SCA backport" section of README.md.
 name: Security backport
 
 on:
   workflow_call:
     inputs:
-      lines: {type: string, default: ""}
-      force: {type: boolean, default: false}
-      dry-run: {type: boolean, default: false}
-      dev-branch: {type: string, default: development}
-      scan-workflow: {type: string, default: sca-scan.yml}
-      scan-artifact: {type: string, default: sca-report}
-      scan-max-age-hours: {type: string, default: "48"}
-      min-release-age-days: {type: string, default: "3"}
-      trivy-version: {type: string, default: ""}
-      trivy-sha256: {type: string, default: ""}
-      app-client-id: {type: string, default: ""}
-      app-slug: {type: string, default: ""}
+      lines:
+        type: string
+        description: "Comma list of X.Y; a subset of the policy window, never an extension"
+        default: ""
+      force:
+        type: boolean
+        description: "On-demand run: act at once, skip the hash and schedule checks"
+        default: false
+      dry-run:
+        type: boolean
+        description: "Force dry run on; the dry_run setting of the policy is the other source"
+        default: false
+      dev-branch:
+        type: string
+        description: "Branch the picks come from"
+        default: development
+      scan-workflow:
+        type: string
+        description: "Workflow file of the daily scan whose artifact is the findings source"
+        default: sca-scan.yml
+      scan-artifact:
+        type: string
+        description: "Name of the scan artifact (report.json, schema 4)"
+        default: sca-report
+      scan-max-age-hours:
+        type: string
+        description: "Max age of the scan artifact; an older one, or a window line absent from it, means an own scan instead"
+        default: "48"
+      min-release-age-days:
+        type: string
+        description: "Minimum registry age of a version a pick introduces"
+        default: "3"
+      trivy-version:
+        type: string
+        description: "Trivy version for manifest-level scans (release tag, e.g. v0.75.0); empty means the version pinned in the engine"
+        default: ""
+      trivy-sha256:
+        type: string
+        description: "SHA-256 of the Trivy archive when trivy-version is not the engine pin; empty means the engine checksum"
+        default: ""
+      app-client-id:
+        type: string
+        description: "Client ID of the GitHub App (not the App ID)"
+        default: ""
+      app-slug:
+        type: string
+        description: "Slug of the GitHub App; its bot identity <app-slug>[bot] marks the fixer own commits"
+        default: ""
     secrets:
-      app-private-key: {required: false}
-      GPR_USERNAME: {required: false}
-      GPR_PASSWORD: {required: false}
-      BASE_REGISTRY_USER: {required: false}
-      BASE_REGISTRY_PASSWORD: {required: false}
+      app-private-key:
+        description: "Private key of the GitHub App"
+        required: false
+      GPR_USERNAME:
+        description: "Package registry user; empty means github.actor. Set only for registries the workflow token cannot read"
+        required: false
+      GPR_PASSWORD:
+        description: "Package registry password; empty means the job GITHUB_TOKEN (packages: read)"
+        required: false
+      BASE_REGISTRY_USER:
+        description: "User of the private base image registry; without it such images are left as is"
+        required: false
+      BASE_REGISTRY_PASSWORD:
+        description: "Password of the private base image registry"
+        required: false
 
 jobs:
   plan:
@@ -36,7 +87,7 @@ jobs:
       matrix: ${{ steps.evaluate.outputs.matrix }}
     steps:
       - id: evaluate
-        uses: epam/ai-dial-sec-sca/actions/sca_backport@bc2d43753b0e04c7235660a26e7dca13c98bbdfb
+        uses: epam/ai-dial-sec-sca/actions/sca_backport@0c7adea74cad35e7ab6198485b29964ceffd3ac3 # v0.13.1
         with:
           command: evaluate
           lines: ${{ inputs.lines }}
@@ -114,7 +165,7 @@ jobs:
         with:
           pattern: publish-*
           path: ${{ runner.temp }}/sca-backport-in
-      - uses: epam/ai-dial-sec-sca/actions/sca_backport@bc2d43753b0e04c7235660a26e7dca13c98bbdfb
+      - uses: epam/ai-dial-sec-sca/actions/sca_backport@0c7adea74cad35e7ab6198485b29964ceffd3ac3 # v0.13.1
         with:
           command: summary
           paths: ${{ runner.temp }}/sca-backport-in
